@@ -1,10 +1,12 @@
-# First Rise
+# It Rose!
 
-A little baker presents a loaf that rose almost entirely on one side.
+A little kitchen helper presents its first sourdough. Run `node main.ts` with Node 22.18+ to render entry.png into MAKEFUN_OUTPUT_DIR (default /output). The renderer uses only Node built-ins.
 
-Run `node main.ts` on Node 22 to render a 1024 × 1024 PNG at `/output/entry.png`. No packages or external assets are required.
+## Reproduce the picture
 
-For a local render, run `OUTPUT_DIR=build node main.ts` and open `build/entry.png`. The crust scoring and flour use a fixed seed so the same crumbs land in the same spots on every run.
+Run `MAKEFUN_OUTPUT_DIR=/tmp/robotout node main.ts` twice and compare `sha256sum /tmp/robotout/entry.png` after each run. The 1024 × 1024 RGB image uses a fixed seed for crumbs and flour.
+
+The two curves in `crust(x)` define the loaf. A large bubble pushes the right side up, and the scoring cuts follow the rising crust. The renderer shades each shape directly into an RGB buffer, filters scanlines by subtracting the previous pixel, then compresses the rows with zlib.
 
 [![make.fun · u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef](https://make.fun/badge/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef.svg)](https://make.fun/bounty/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef?utm_source=github&utm_medium=readme&utm_campaign=u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef)
 [![rank](https://make.fun/badge/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef/HU123456-pro/robot-bakes-bread-1217/rank.svg)](https://make.fun/bounty/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef)
