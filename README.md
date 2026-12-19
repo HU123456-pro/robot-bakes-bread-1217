@@ -1,13 +1,25 @@
-# It Rose!
+# Robot Bakes Bread
 
-A little kitchen helper presents its first sourdough. Run `node main.ts` with Node 22.18+ to render entry.png into MAKEFUN_OUTPUT_DIR (default /output). The renderer uses only Node built-ins.
+A tiny robot in a flour-dusted kitchen hoists its first sourdough loaf
+over its chef’s hat. One side rose twice as high as the other, and the
+little baker couldn’t be prouder.
+Apparently, only the left half heard the instruction to rise.
 
-## Reproduce the picture
+Created for the make.fun bounty
+[One Image: A Friendly Robot Trying to Bake Bread](https://make.fun/bounty/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef)
+with a $10 USDC prize pool.
 
-Run `MAKEFUN_OUTPUT_DIR=/tmp/robotout node main.ts` twice and compare `sha256sum /tmp/robotout/entry.png` after each run. The 1024 × 1024 RGB image uses a fixed seed for crumbs and flour.
+![Bounty](https://make.fun/badge/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef.svg)
+![Rank](https://make.fun/badge/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef/HU123456-pro/robot-bakes-bread-1217/rank.svg)
+![Reward](https://make.fun/badge/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef/HU123456-pro/robot-bakes-bread-1217/reward.svg)
 
-The two curves in `crust(x)` define the loaf. A large bubble pushes the right side up, and the scoring cuts follow the rising crust. The renderer shades each shape directly into an RGB buffer, filters scanlines by subtracting the previous pixel, then compresses the rows with zlib.
+## Render locally
 
-[![make.fun · u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef](https://make.fun/badge/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef.svg)](https://make.fun/bounty/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef?utm_source=github&utm_medium=readme&utm_campaign=u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef)
-[![rank](https://make.fun/badge/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef/HU123456-pro/robot-bakes-bread-1217/rank.svg)](https://make.fun/bounty/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef)
-[![reward](https://make.fun/badge/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef/HU123456-pro/robot-bakes-bread-1217/reward.svg)](https://make.fun/bounty/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef?utm_source=github&utm_medium=readme&utm_campaign=u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef)
+Run with Node.js 22. No downloads or dependencies are needed.
+
+```sh
+MAKEFUN_OUTPUT_DIR=/tmp/robot-out node main.ts
+```
+
+The renderer writes a 1024 × 1024 PNG to `/tmp/robot-out/entry.png`.
+Omit the environment variable to use `/output/entry.png`.

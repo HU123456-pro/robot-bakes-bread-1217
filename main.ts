@@ -1,164 +1,327 @@
-import {mkdirSync, writeFileSync} from 'node:fs'
-import {join} from 'node:path'
-import {deflateSync,crc32} from 'node:zlib'
+import { deflateSync } from 'node:zlib'
+import { mkdirSync, writeFileSync } from 'node:fs'
 
-const N=1024, pixels=Buffer.alloc(N*N*3)
-let seed=482
-function rand(){return (seed=seed*16807%2147483647)/2147483647}
-const clamp=(t:number)=>Math.min(1,Math.max(0,t))
-function paint(x,y,a,b=a,t=0,opacity=1){
- if(x<0||x>=N||y<0||y>=N)return
- let i=3*(y*N+x)
- for(let k=16;k>=0;k-=8){
- const u=a>>k&255,v=b>>k&255
- pixels[i]=Math.round(pixels[i]*(1-opacity)+(u+(v-u)*clamp(t))*opacity);i++
- }
+const N = 1024
+const S = 2
+const W = N*S
+const pixels = new Uint8ClampedArray(W*W*3)
+const tau = Math.PI*2
+const clamp = t => Math.max(0, Math.min(1,t))
+const mix = (a,b,t) => a.map((v,i)=>v+(b[i]-v)*t)
+const rgb = h => [h>>16,(h>>8)&255,h&255]
+const gradient = (y,h,a,b) => {
+  const top=rgb(a), bottom=rgb(b)
+  return (_,v)=>mix(top,bottom,clamp((v-y)/h))
 }
-// Local coordinates for both the silhouette and the key light
-function shape(x,y,w,h,r,a,b=a,angle=0,alpha=1){
- const c=Math.cos(angle),s=Math.sin(angle),dx=Math.abs(c*w)+Math.abs(s*h),dy=Math.abs(c*h)+Math.abs(s*w)
- for(let j=Math.floor(y-dy);j<=y+dy;j++)for(let i=Math.floor(x-dx);i<=x+dx;i++){
- let u=(i-x)*c+(j-y)*s,v=(j-y)*c-(i-x)*s
- let d=r<0?(1-Math.hypot(u/w,v/h))*Math.min(w,h):r-Math.hypot(Math.max(0,Math.abs(u)-w+r),Math.max(0,Math.abs(v)-h+r))
- if(d>0)paint(i,j,a,b,.32+.38*v/h+.21*u/w+.32*Math.exp(-d/9),alpha*clamp(d))
- }
+function fill(x,y,w,h,inside,color,opacity=1) {
+  const flat = typeof color==='number' ? rgb(color) : null
+  const right=Math.min(W,Math.ceil((x+w)*S))
+  const end=Math.min(W,Math.ceil((y+h)*S))
+  for(let j=Math.max(0,Math.floor(y*S));j<end;j++){
+    const v=(j+.5)/S
+    for(let i=Math.max(0,Math.floor(x*S));i<right;i++){
+      const u=(i+.5)/S
+      const t=inside(u,v)*opacity
+      if(!t) continue
+      const c=flat || color(u,v)
+      let k=(j*W+i)*3
+      for(let q=0;q<3;q++,k++)
+        pixels[k]+=(c[q]-pixels[k])*t
+    }
+  }
 }
-const oval=(x,y,w,h,a,b=a,angle=0,alpha=1)=>shape(x,y,w,h,-1,a,b,angle,alpha)
-const milk=0xfff8dc,ink=0x212239,teal=0x166479,mint=0x72e4d2,red=0xe24a32
-shape(512,512,520,520,1,0xffe4a4,0xc26249)
-for(let y=85;y<860;y+=130)for(let x=30;x<1150;x+=160)shape(x,y,78,63,8,0xffdf98,0xe38a58)
-shape(100,320,230,350,40,0xfff6bd,0xf4a857)
-shape(100,320,208,326,26,0xa4e6ec,0xfff8c6)
-shape(110,320,12,330,2,milk);shape(100,355,220,12,2,milk)
-shape(895,315,149,335,18,0xaf5136,0x673145)
-for(let y of [260,535]){
- for(let x of [810,950]){
- shape(x,y-78,54,78,25,0xffc47f,0xc55b41)
- shape(x,y-148,55,13,9,0x65b9a1,teal)
- oval(x,y-72,32,32,milk)
- }
- shape(900,y,184,15,9,0xffbb68,0x8e4233)
+function oval(x,y,a,b,c,t=1,soft=false){
+  fill(x-a,y-b,2*a,2*b,(u,v)=>{
+    const d=((u-x)/a)**2+((v-y)/b)**2
+    return soft ? Math.max(0,1-d)**2 : d<=1
+  },c,t)
 }
-// Party flags above the window
-for(let x=0;x<520;x++){
- let y=67-((x-144)/41)**2
- let h=61*(1-Math.abs(x%93-46)/46)
- for(let j=0;j<h;j++)paint(x,Math.floor(y+j),[red,0x31958c,0xffb126][Math.floor(x/93)%3],milk,j/170)
- oval(x,y,3,3,0x965038)
+const dot=(x,y,r,c,t=1)=>oval(x,y,r,r,c,t)
+const glow=(x,y,a,b,c,t)=>oval(x,y,a,b,c,t,true)
+function box(x,y,w,h,r,c,t=1){
+  fill(x,y,w,h,(u,v)=>{
+    const a=Math.max(x+r-u,0,u-x-w+r)
+    const b=Math.max(y+r-v,0,v-y-h+r)
+    return a*a+b*b<=r*r
+  },c,t)
 }
-shape(512,910,520,150,2,0xffce80,0xbc5937)
-for(let y of [795,875,997])shape(512,y,521,2,1,0x963e30)
-oval(515,924,340,52,0x82382f,0x652439,0,.45)
-for(let i=0;i<350;i++)oval(rand()*1024,800+rand()*215,rand()*9+1,rand()*4+1,milk,milk,0,.8)
-// feet and hydraulic arms
-for(let s of [-1,1]){
- shape(512+s*81,876,34,59,19,ink)
- shape(512+s*96,916,77,42,35,ink)
- shape(512+s*96,907,71,34,30,mint,teal)
- for(let j=0;j<=15;j++){
- let t=j/15,x=512+s*(113+195*Math.sin(t*1.65)),y=766-365*t
- oval(x,y,38,38,ink);oval(x,y-5,34,31,0x94acb1,0x34314b)
- }
- oval(512+s*254,676,42,42,0xffbc54,red)
+function poly(p,c,t=1){
+  const xs=p.map(a=>a[0]), ys=p.map(a=>a[1])
+  const x=Math.min(...xs), y=Math.min(...ys)
+  let row, crossings
+  fill(x,y,Math.max(...xs)-x,Math.max(...ys)-y,(u,v)=>{
+    if(row!==v){
+      row=v
+      crossings=[]
+      for(let i=0,j=p.length-1;i<p.length;j=i++){
+        const [a,b]=p[i], [d,e]=p[j]
+        if((b>v)!=(e>v))
+          crossings.push(a+(v-b)*(d-a)/(e-b))
+      }
+      crossings.sort((a,b)=>b-a)
+    }
+    while(crossings.at(-1)<=u) crossings.pop()
+    return crossings.length%2
+  },c,t)
 }
-shape(512,775,142,108,75,ink)
-shape(512,775,135,101,69,mint,teal)
-shape(512,787,95,87,32,milk,0xe0976d)
-for(let s of [-1,1])oval(512+s*18,789,17,32,red,0x98253c,s*.72)
-// toaster head
-for(let s of [-1,1]){
- oval(512+s*220,563,57,76,ink)
- oval(512+s*225,559,48,65,0xffcd68,red)
+function line(x,y,X,Y,r,c){
+  const n=Math.ceil(Math.hypot(X-x,Y-y)/Math.max(1,r*.4))
+  for(let i=0;i<=n;i++)
+    dot(x+(X-x)*i/n,y+(Y-y)*i/n,r,c)
 }
-shape(512,555,236,170,119,ink)
-shape(512,552,229,161,113,mint,teal)
-shape(512,559,201,128,99,0x114356,mint)
-shape(512,557,191,118,94,0x284157,0x100f24)
-for(let s of [-1,1]){
- let x=512+s*92
- oval(x,473,25,6,mint,milk,s*.26)
- oval(x,534,43,54,0x060e20)
- oval(x,531,34,46,milk,0x68faff)
- oval(x-8,515,17,18,0xffffff)
- oval(x+s*29,603,32,14,0xffac91,red)
+let seed=231
+function rand(){
+  seed=(Math.imul(1664525,seed)+1013904223)>>>0
+  return seed/4294967296
 }
-oval(512,599,37,29,0x080b19)
-oval(512,614,25,11,0xff8475)
-oval(512,577,46,17,0x1e2d43)
-oval(503,681,95,3,milk,mint,0,.4)
-for(let s of [-1,1]){
- oval(512+s*225,533,12,25,0xffeb94,0xffb747,s*.2)
- oval(512+s*100,900,34,6,milk,mint,s*.08,.63)
+const ink=0x382337, cream=0xfff8df, white=0xffffff
+const steel=0x436075, aqua=0x53cabf
+const porcelain=(y,h)=>gradient(y,h,cream,0xa6c7cd)
+const teal=(y,h)=>gradient(y,h,0x95f2dc,0x168394)
+
+// Sunlit tiles and a recessed window
+box(0,0,N,N,0,gradient(0,830,0xd57852,0xffd292))
+for(let i=0;i<9;i++){
+  box(125*i,0,5,830,0,cream,.24)
+  box(0,125*i,1024,5,0,cream,.24)
 }
-shape(469,397,116,42,21,milk,0xd69677,-.1)
-for(let j=-1;j<=1;j++)oval(465+78*j,349+18*Math.abs(j)-9*j,69,58,milk,0xefbc8d)
-// striped oven mitts
-for(let s of [-1,1]){
- let x=512+315*s
- shape(x,426,63,41,19,0xffe4ab,0xbd6034,s*.23)
- oval(x,364,73,85,0xff8254,0xa71e32,s*.3)
- for(let j=-1;j<=1;j++)oval(x+j*39,321,30,48,0xff9261,red,s*.19)
+box(-65,-80,520,785,40,0xab5840)
+box(-65,-80,505,766,36,0xffda95)
+box(-60,-60,475,720,20,gradient(0,600,0x85dace,0xfff8c6))
+for(let i=0;i<36;i++)
+  dot(rand()*400,635-rand()*95,20+rand()*55,0xa9cf80,.5)
+box(106,0,23,660,0,cream)
+box(0,317,420,22,0,cream)
+box(-30,647,504,42,12,0xffefb5)
+glow(96,320,510,570,0xfffcd5,.76)
+poly([[0,295],[355,295],[885,840],[320,840]],cream,.17)
+// Shelf and spice pots
+for(const x of [772,900]){
+  box(x,12,104,123,26,0xffd494)
+  box(x+5,0,94,28,8,0x9a4838)
 }
-// A dough bubble lifts the entire right shoulder of the crust.
-function crust(x){
- const t=(x-512)/401,q=Math.sqrt(Math.max(0,1-t*t))
- const bump=Math.exp(-((t-.57)**2)/.14)
- return [257-q*(110+161*bump+17*Math.cos(8*t))+3*Math.sin(t*31),257+q*(81+39*bump)+12*Math.sin(5*t)]
+box(715,125,340,38,7,0x984735)
+box(715,122,340,14,6,0xffbc73)
+for(const x of [878,962]){
+  dot(x,195,12,0xa05036)
+  box(x-8,190,16,128,8,0xb5643d)
+  oval(x,318,27,45,0xb5643d)
+  oval(x-4,309,17,30,0xe18a4e)
 }
-for(let x=111;x<914;x++){
- const [top,base]=crust(x)
- for(let y=Math.floor(top);y<=base;y++){
- let t=(y-top)/(base-top),light=clamp(t+.08*(rand()-.5)+.16*Math.sin(x*.021+t*4))
- if(light<.5)paint(x,y,0xffd46b,0xe36b18,light*2)
- else paint(x,y,0xe36b18,0x68212a,2*light-1)
- }
+// Cutting boards
+for(const [x,y,c] of [[845,519,0xb65f40],[771,602,0xe49752]]){
+  box(x+65,y-95,57,155,27,c)
+  dot(x+94,y-68,11,0xf9bb80)
+  box(x,y,192,316,44,c)
+  box(x+9,y+8,174,292,39,cream,.15)
 }
-for(let j=0;j<5;j++){
- let x=239+j*128,y=crust(x)[0]+74
- let slope=.54+j*.065
- oval(x,y,29,69,0xffe697,0xf38c30,slope)
- oval(x+6,y-2,19,62,0x70202a,0xde5e19,slope)
- for(let i=0;i<55;i++){
- let t=rand()*110-55
- oval(x+7+t*Math.sin(slope)+rand()*15-8,y-t*Math.cos(slope),rand()*4,rand()*3,0xffba51,undefined,0,.42)
- }
+box(0,789,N,235,0,gradient(789,235,0xffcd80,0xe58854))
+for(let i=0;i<96;i++)
+  oval(rand()*1024,795+rand()*240,rand()*110,1.5,0xa74d3b,.17)
+glow(510,927,450,86,0x832f32,.8)
+// Flour on the bench
+for(let i=0;i<480;i++){
+  const x=rand()*1024
+  const y=924+Math.sin(x/110)*35+(rand()-rand())*75
+  oval(x,y,rand()**4*21+1,rand()*4,cream,.75)
 }
-for(let i=0;i<1250;i++){
- let x=138+rand()*750,[a,b]=crust(x),y=a+rand()*(b-a)
- oval(x,y,rand()*3+1,rand()*2+1,i%2?milk:0x80271c,undefined,0,rand()*.57)
+// Boots and apron
+for(const x of [427,597]){
+  box(x-46,851,92,80,18,ink)
+  box(x-66,883,132,68,31,ink)
+  box(x-57,888,114,49,24,teal(887,48))
+  oval(x-24,901,15,5,cream,.8)
 }
-for(let s of [-1,1])oval(512+257*s,349,35,56,0xff9162,0xc12a28,s*.72)
-for(let i=0;i<420;i++){
- const [x,y]=[[344,470],[668,659],[436,826],[217,375],[775,354]][i%5]
- let r=rand()**4*10+1
- oval(x+(rand()+rand()-1)*85,y+(rand()+rand()-1)*52,r,r*.8,milk,milk,0,.82)
+box(365,721,294,192,75,ink)
+box(375,731,274,172,65,teal(731,170))
+box(421,766,182,128,32,0x286877)
+box(428,770,168,119,26,porcelain(795,125))
+function heart(x,y,r,c){
+  dot(x-r*.43,y,r*.58,c)
+  dot(x+r*.43,y,r*.58,c)
+  poly([[x-r*.89,y+r*.35],[x,y+r*1.21],
+    [x+r*.89,y+r*.35],[x,y]],c)
 }
-for(let i=0;i<3800;i++){
- let [x,y]=[[333,467],[666,665],[439,836],[194,380],[792,359]][i%5]
- oval(x+(rand()+rand()-1)*109,y+(rand()+rand()-1)*76,rand()*2+.6,rand()*2+.6,milk,undefined,0,rand())
+heart(512,837,27,0xe84a43)
+// Raised articulated arms
+for(const s of [-1,1]){
+  const X=d=>512+s*d
+  for(const [a,b,d,e] of [[132,784,321,666],[321,666,307,389]]){
+    line(X(a),b,X(d),e,41,ink)
+    line(X(a),b,X(d),e,31,steel)
+    line(X(a)-12,b,X(d)-12,e,8,0x82a3af)
+  }
+  for(let i=0;i<5;i++){
+    const y=470+i*35
+    line(X(280+i*2),y,X(343+i*2),y,5,ink)
+  }
+  for(const [r,c] of [[53,ink],[44,aqua],[27,steel],[17,cream]])
+    dot(X(321),666,r,c)
+  box(X(307)-55,356,110,108,35,ink)
+  box(X(307)-46,365,92,90,28,teal(365,87))
+  oval(X(307),365,85,59,ink)
+  oval(X(307),360,76,54,porcelain(332,86))
 }
-for(let [x,y,h] of [[93,206,40],[353,103,28],[893,102,47],[932,153,18],[85,488,20],[826,602,24]]){
- for(let i=-h;i<=h;i++)for(let j=-h;j<=h;j++)
- if(Math.sqrt(Math.abs(i)*1.45)+Math.sqrt(Math.abs(j))<Math.sqrt(h))paint(x+i,y+j,0xfffee1)
+// Enamel shell
+for(const x of [268,756]){
+  box(x-44,559,88,149,39,ink)
+  box(x-35,569,70,129,32,teal(569,129))
+  box(x-21,593,42,72,16,steel)
 }
-function word(n){let b=Buffer.alloc(4);b.writeUInt32BE(n);return b}
-function chunk(type,data){
- const body=Buffer.concat([Buffer.from(type),data])
- return Buffer.concat([word(data.length),body,word(crc32(body))])
+box(258,466,508,335,127,ink)
+box(268,476,488,315,117,porcelain(540,237))
+box(280,483,464,284,108,cream)
+box(303,517,418,234,92,ink)
+box(312,527,400,214,84,gradient(530,200,0x142037,0x315265))
+glow(396,552,209,90,0x85dedc,.3)
+for(const s of [-1,1]){
+  const x=512+s*98
+  oval(x,622,53,68,0x12172c)
+  oval(x,618,48,61,white)
+  oval(x,611,39,53,0x192039)
+  oval(x,639,29,20,0x237c91)
+  oval(x,609,32,43,0x15172d)
+  dot(x-14,590,14,white)
+  dot(x+16,612,6,white)
+  const a=x+s*32
+  glow(a,695,63,34,0xff7971,.75)
+  oval(a,695,31,14,0xff9584)
+  for(let i=-1;i<=1;i++)
+    line(a+i*12-2,698,a+i*12+2,692,2,0xffded0)
 }
-const rows=Buffer.alloc(N*(3*N+1))
+oval(512,683,33,32,0x141328)
+box(474,644,76,32,14,0x274357)
+oval(512,696,21,12,0xff7776)
+line(478,673,546,673,5,0x141328)
+// Chef's toque
+box(372,393,280,126,29,ink)
+box(381,397,262,113,21,porcelain(430,90))
+for(const pad of [9,0]){
+  for(const [x,y,r] of [[397,420,63],[627,418,65],[510,401,88]])
+    oval(x,y,r+pad,60+pad,pad?ink:cream)
+}
+box(390,398,235,79,15,cream)
+for(const x of [425,468,550,593])
+  oval(x,454,5,22,0xe7d7bd)
+box(382,475,260,29,12,cream)
+// A buckled crust, with one enormous bubble
+const knots=[
+  [116,282],[123,155],[204,54],[332,26],
+  [457,45],[519,162],[620,155],[714,193],
+  [753,252],[841,262],[892,314],[866,353],
+  [751,381],[578,363],[413,349],[242,348],[157,330]
+]
+function smooth(points){
+  for(let n=0;n<4;n++){
+    points=points.flatMap((a,i)=>{
+      const b=points[(i+1)%points.length]
+      return [mix(a,b,.25),mix(a,b,.75)]
+    })
+  }
+  return points
+}
+const loaf=smooth(knots)
+for(let i=0;i<loaf.length;i++){
+  const [x,y]=loaf[i], [u,v]=loaf[(i+1)%loaf.length]
+  line(x,y,u,v,10,ink)
+}
+poly(loaf,gradient(180,187,0xe58929,0x8e3517))
+poly(loaf.map(([x,y])=>[x, y-Math.max(0,y-276)*.42]),
+  gradient(77,244,0xffdb77,0xd96518))
+glow(304,138,178,120,0xffefae,.73)
+glow(623,232,104,62,0xffdc77,.77)
+for(let i=0;i<440;i++){
+  const x=180+rand()*572
+  const y=189+rand()*133
+  if(x>680 && y<264) continue
+  oval(x,y,1+rand()*5,1+rand()*3,i%3?0x9b3814:cream,.27)
+}
+// Curved scoring with toasted edges
+for(const [x,y,w,h] of [[224,84,73,159],[347,65,88,196],
+  [473,156,73,131],[601,190,58,105],[697,245,43,66]]){
+  const cut=(dx,dy,k,c)=>{
+    poly(smooth([[0,0],[.93,.21],[1,.66],[.67,1],
+      [.54,.55],[.22,.21]].map(([u,v])=>
+        [x+dx+w*u*k,y+dy+h*v*k])),c)
+  }
+  cut(-14,-7,1.18,0xffdf86)
+  cut(0,0,1,0x953317)
+  cut(5,12,.78,0x642321)
+  cut(6,33,.56,0xf59329)
+}
+for(let i=0;i<560;i++){
+  const x=160+rand()*314
+  const y=57+(x-309)**2*.0034+rand()**2*82
+  dot(x,y,rand()*3,cream,.61)
+}
+for(const x of [154,817]){
+  for(let i=0;i<3;i++){
+    const a=x+i*29, b=320+Math.abs(i-1)*12+(x>500?20:0)
+    box(a-19,b,39,63,19,ink)
+    box(a-13,b+6,27,51,13,porcelain(b+9,47))
+  }
+}
+// Airborne flour and smudges
+for(const [x,y,r] of [[58,725,68],[949,720,63],[85,420,28],
+  [919,485,33],[318,531,19],[649,747,18],[397,838,14]]){
+  glow(x,y,r*2,r*2,white,.62)
+  for(let i=0;i<17;i++){
+    const a=rand()*tau
+    dot(x+r*Math.cos(a)*rand(),y+r*Math.sin(a)*rand(),
+      r*(.2+rand()*.52),white,.52)
+  }
+  for(let i=0;i<56;i++){
+    const a=rand()*tau,d=r*(.6+rand()*1.9)
+    dot(x+d*Math.cos(a),y+d*Math.sin(a),rand()*4,white,.8)
+  }
+}
+for(const [x,y,r] of [[70,206,32],[584,52,23],[799,94,34],
+  [103,516,34],[305,408,18],[713,448,21],[922,582,37],
+  [286,843,22],[752,827,30]]){
+  glow(x,y,r*2,r*2,0xffe766,.84)
+  poly([[0,-1.4],[.22,-.25],[1,0],[.22,.25],[0,1.4],
+    [-.22,.25],[-1,0],[-.22,-.25]].map(([a,b])=>[x+a*r,y+b*r]),white)
+  dot(x+r,y-r,4,cream)
+}
+
+// Average four samples and apply PNG's Sub filter.
+const raw=Buffer.alloc(N*(N*3+1))
+let offset=0
 for(let y=0;y<N;y++){
- const start=y*(3*N+1)
- rows[start]=1
- for(let i=0;i<3*N;i++){
- let k=y*3*N+i
- rows[start+1+i]=pixels[k]-(i<3?0:pixels[k-3])
- }
+  raw[offset++]=1
+  const prev=[0,0,0]
+  for(let x=0;x<N;x++){
+    let k=(2*y*W+2*x)*3
+    for(let q=0;q<3;q++,k++){
+      const sum=pixels[k]+pixels[k+3]
+        +pixels[k+3*W]+pixels[k+3*W+3]
+      const v=Math.round(sum/4)
+      raw[offset++]=v-prev[q]
+      prev[q]=v
+    }
+  }
 }
-const out=process.env.MAKEFUN_OUTPUT_DIR||'/output'
-mkdirSync(out,{recursive:true})
-writeFileSync(join(out,'entry.png'),Buffer.concat([
- Buffer.from('89504e470d0a1a0a','hex'),
- chunk('IHDR',Buffer.concat([word(N),word(N),Buffer.from([8,2,0,0,0])])),
- chunk('IDAT',deflateSync(rows,{level:9})),chunk('IEND',Buffer.alloc(0))
-]))
+function word(n){
+  const b=Buffer.alloc(4)
+  b.writeUInt32BE(n>>>0)
+  return b
+}
+function chunk(name,data){
+  const bytes=Buffer.concat([Buffer.from(name),data])
+  let crc=-1
+  for(const b of bytes){
+    crc^=b
+    for(let i=0;i<8;i++)
+      crc=(crc>>>1)^((crc&1)?0xedb88320:0)
+  }
+  return Buffer.concat([word(data.length),bytes,word(~crc)])
+}
+const png=Buffer.concat([
+  Buffer.from('89504e470d0a1a0a','hex'),
+  chunk('IHDR',Buffer.concat([word(N),word(N),Buffer.from([8,2,0,0,0])])),
+  chunk('IDAT',deflateSync(raw,{level:9})),
+  chunk('IEND',Buffer.alloc(0))
+])
+const dir=process.env.MAKEFUN_OUTPUT_DIR || '/output'
+mkdirSync(dir,{recursive:true})
+writeFileSync(dir+'/entry.png',png)
